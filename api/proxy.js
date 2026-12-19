@@ -5,6 +5,12 @@
 // Pengamanan (2026-11-12): request harus same-origin (Origin/Referer harus
 // se-host dengan deployment ini) + batas request kasar per IP.
 //
+// Pengamanan (2026-12-19): aksi tulis penting (TURNSTILE_REQUIRED) wajib bawa
+// token Cloudflare Turnstile yang valid. Token diperiksa ke Cloudflare
+// /siteverify. Kalau env TURNSTILE_SECRET belum diset, gerbang ini DILEWATI
+// (fail-open) supaya deploy belum sempat ngebobol sebelum secret diisi —
+// begitu TURNSTILE_SECRET ada, verifikasi aktif otomatis.
+//
 // JUJUR soal batasnya: cek Origin/Referer cuma menahan pemakaian iseng dari
 // browser (console/DevTools). Klien non-browser (curl/Kali) bisa MEMALSUKAN
 // header ini, jadi jangan dianggap tembok. Pertahanan asli tetap token di
@@ -13,6 +19,10 @@
 const HITS = new Map(); // ip -> { count, ts }
 const WINDOW_MS = 60000;
 const MAX_HITS = 120;
+
+// Aksi yang wajib lolos Turnstile (anti-bot). Tambah nama fn lain di sini
+// kalau mau memperluas gerbangnya (mis. 'tefaLogin').
+const TURNSTILE_REQUIRED = ['tefaCheckIn'];
 
 function hostOf(v) {
   try { return new URL(v).host; } catch (e) { return ''; }
@@ -32,6 +42,27 @@ function rateLimited(ip) {
     HITS.forEach(function (r, k) { if (now - r.ts > WINDOW_MS) HITS.delete(k); });
   }
   return rec.count > MAX_HITS;
+}
+
+async function verifyTurnstile(token, ip) {
+  const secret = process.env.TURNSTILE_SECRET;
+  if (!secret) return { ok: false, reason: 'no-secret' };
+  if (!token) return { ok: false, reason: 'no-token' };
+  const form = new URLSearchParams();
+  form.append('secret', secret);
+  form.append('response', token);
+  if (ip && ip !== 'unknown') form.append('remoteip', ip);
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString()
+    });
+    const j = await r.json();
+    return { ok: !!j.success, reason: ((j && j['error-codes']) || []).join(',') };
+  } catch (e) {
+    return { ok: false, reason: 'fetch-fail' };
+  }
 }
 
 export default async function handler(req, res) {
@@ -58,14 +89,36 @@ export default async function handler(req, res) {
     return;
   }
 
+  let body = req.body;
+  if (typeof body !== 'string') body = JSON.stringify(body || {});
+
+  // Gerbang Turnstile: hanya untuk aksi tulis penting.
+  let parsed = null;
+  try { parsed = JSON.parse(body); } catch (e) {}
+  const fn = parsed && typeof parsed.fn === 'string' ? parsed.fn : '';
+  if (TURNSTILE_REQUIRED.indexOf(fn) >= 0) {
+    let token = '';
+    if (parsed && Array.isArray(parsed.args) && parsed.args[0] && typeof parsed.args[0] === 'object') {
+      token = String(parsed.args[0].turnstileToken || '');
+      delete parsed.args[0].turnstileToken; // buang sebelum diteruskan ke Apps Script
+      body = JSON.stringify(parsed);
+    }
+    if (process.env.TURNSTILE_SECRET) {
+      const v = await verifyTurnstile(token, clientIp(req));
+      if (!v.ok) {
+        res.status(403).json({ ok: false, message: 'Verifikasi keamanan gagal. Muat ulang halaman lalu coba lagi.' });
+        return;
+      }
+    } else {
+      console.error('TURNSTILE_SECRET belum diset — gerbang Turnstile dilewati (fail-open).');
+    }
+  }
+
   const url = process.env.APPS_SCRIPT_URL;
   if (!url) {
     res.status(500).json({ ok: false, message: 'APPS_SCRIPT_URL belum diset di environment Vercel.' });
     return;
   }
-
-  let body = req.body;
-  if (typeof body !== 'string') body = JSON.stringify(body || {});
 
   try {
     const ctrl = new AbortController();

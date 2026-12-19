@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./assets/css/app.css">
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 </head>
 <body>
   <div class="topbar">
@@ -50,6 +51,8 @@
       <button id="btnLokasi" class="btn btn-block" type="button">Ambil lokasi presisi</button>
       <div id="lokasi" class="summary hidden" style="margin-top:8px;"></div>
 
+      <div id="cfTurnstile" style="margin-top:14px;"></div>
+
       <button id="btnCheckin" class="btn btn-primary btn-block" type="button" style="margin-top:14px;" disabled>Check-in TeFa</button>
     </div>
 
@@ -73,6 +76,25 @@
 
     const state = { tiket: null, lokasi: null };
     const status = $('status');
+
+    // ---- Cloudflare Turnstile (anti-bot buat check-in) ----
+    // Site Key ini PUBLIC (aman tampil di HTML). Secret-nya ada di Vercel env
+    // TURNSTILE_SECRET, dipakai api/proxy.js buat verifikasi token.
+    const TURNSTILE_SITEKEY = '0x4AAAAAAG3bp6eaACaJmYJT';
+    let tsWidgetId = null;
+    function ensureTurnstile() {
+      if (tsWidgetId !== null) return;
+      if (!window.turnstile) { setTimeout(ensureTurnstile, 250); return; }
+      const box = $('cfTurnstile');
+      if (!box) return;
+      try { tsWidgetId = window.turnstile.render(box, { sitekey: TURNSTILE_SITEKEY, theme: 'light' }); } catch (e) {}
+    }
+    function tsToken() {
+      try { return (window.turnstile && tsWidgetId !== null) ? (window.turnstile.getResponse(tsWidgetId) || '') : ''; } catch (e) { return ''; }
+    }
+    function tsReset() {
+      try { if (window.turnstile && tsWidgetId !== null) window.turnstile.reset(tsWidgetId); } catch (e) {}
+    }
 
     // ID device stabil di HP ini (localStorage) buat aturan "1 HP = 1 check-in".
     function deviceId() {
@@ -178,6 +200,7 @@
 
         $('formCard').classList.remove('hidden');
         $('scanCard').classList.add('hidden');
+        ensureTurnstile();
         say(status, 'Isi nama + kelas, ambil lokasi, lalu check-in.', 'ok');
       }).catch(function (e) { say(status, 'Gagal: ' + e.message, 'err'); });
     }
@@ -217,11 +240,13 @@
       if (!$('nama').value.trim()) { say(status, 'Isi nama dulu.', 'err'); return; }
       if (!$('kelas').value) { say(status, 'Pilih kelas dulu.', 'err'); return; }
       if (!state.lokasi) { say(status, 'Ambil lokasi dulu.', 'err'); return; }
+      const tsTok = tsToken();
+      if (!tsTok) { say(status, 'Selesaikan dulu verifikasi keamanan (kotak "Verify you are human") di atas.', 'err'); return; }
       const reqId = (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('req-' + Date.now());
       const payload = {
         tiket: state.tiket, nama: $('nama').value.trim(), kelas: $('kelas').value,
         lat: state.lokasi.lat, lng: state.lokasi.lng, accuracy: state.lokasi.accuracy, reqId: reqId,
-        device: deviceId()
+        device: deviceId(), turnstileToken: tsTok
       };
       busy($('btnCheckin'), true);
       say(status, 'Mengirim check-in...', 'info');
@@ -234,6 +259,7 @@
           haptic([18, 55, 18]);
         } else {
           busy($('btnCheckin'), false);
+          tsReset();
           say(status, (res && res.message) || 'Gagal check-in.', 'err');
         }
       }).catch(function (e) {
