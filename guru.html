@@ -94,13 +94,20 @@
         <div id="deviceList" class="summary">Memuat...</div>
       </div>
 
+      <div class="card hidden" id="authCard">
+        <div class="eyebrow">Login</div>
+        <h2>Riwayat login guru</h2>
+        <p class="hint">"BARU" = HP/browser yang pertama kali dipakai login guru itu. Ini <b>catatan saja</b> (tetap boleh masuk) — berguna buat lihat kalau ada token dipakai dari HP asing.</p>
+        <div id="authList" class="summary">Memuat...</div>
+      </div>
+
       <p class="summary">Lihat &amp; unduh data check-in di halaman <a href="./rekap.html">Rekap</a>.</p>
     </div>
   </div>
 
   <script type="module">
     import { api } from './assets/js/api.js';
-    import { $, getToken, setToken, clearToken, say, el, busy, skl } from './assets/js/common.js';
+    import { $, getToken, setToken, clearToken, say, el, busy, skl, deviceId } from './assets/js/common.js';
 
     let token = getToken();
     let akses = null;
@@ -112,13 +119,13 @@
 
     function login(t) {
       busy($('btnLogin'), true);
-      api('tefaLogin', t).then(function (res) {
+      api('tefaLogin', t, deviceId()).then(function (res) {
         busy($('btnLogin'), false);
         if (!res || res.ok === false || res.message === 'Token tidak valid.') { say($('loginStatus'), (res && res.message) || 'Token tidak valid.', 'err'); return; }
         token = t; setToken(t); akses = res;
         $('whoNama').textContent = res.nama || '-';
         $('whoUnit').textContent = (res.role === 'ADMIN') ? 'Admin (semua unit)' : (res.unit ? 'Unit: ' + res.unit : 'Pembimbing TEFA (semua unit)');
-        if (res.role === 'ADMIN') $('adminCard').classList.remove('hidden');
+        if (res.role === 'ADMIN') { $('adminCard').classList.remove('hidden'); $('authCard').classList.remove('hidden'); loadAuthLog(); }
         $('deviceCard').classList.remove('hidden');
         if (res.role === 'ADMIN' || !res.unit) $('qrUnitRow').classList.remove('hidden');
         showDash();
@@ -223,6 +230,25 @@
           });
           v.appendChild(btn);
           line.appendChild(lab); line.appendChild(v);
+          box.appendChild(line);
+        });
+      }).catch(function (e) { box.textContent = 'Gagal: ' + e.message; });
+    }
+
+    // Panel riwayat login guru (khusus ADMIN). Flag device baru, bukan blokir.
+    function loadAuthLog() {
+      const box = $('authList');
+      if (!box) return;
+      box.innerHTML = skl(220) + '<br>' + skl(180);
+      api('tefaAuthLog', token).then(function (res) {
+        box.textContent = '';
+        if (!res || !res.ok) { box.textContent = (res && res.message) || 'Gagal memuat.'; return; }
+        const rows = res.rows || [];
+        if (!rows.length) { box.textContent = 'Belum ada catatan login.'; return; }
+        rows.forEach(function (r) {
+          const line = el('div', { class: 'kv' });
+          line.appendChild(el('span', { class: 'k', text: (r.waktu || '') + ' \u00b7 ' + (r.siapa || '') + ' (' + (r.role || '') + ')' }));
+          line.appendChild(el('span', { class: 'v', text: (r.status || '') + (r.device ? ' \u00b7 ' + r.device : '') }));
           box.appendChild(line);
         });
       }).catch(function (e) { box.textContent = 'Gagal: ' + e.message; });

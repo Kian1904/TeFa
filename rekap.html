@@ -91,7 +91,7 @@
 
   <script type="module">
     import { api } from './assets/js/api.js';
-    import { $, getToken, setToken, clearToken, say, el, csv, downloadText, skl, skeletonRows } from './assets/js/common.js';
+    import { $, getToken, setToken, clearToken, say, el, csv, downloadText, skl, skeletonRows, deviceId } from './assets/js/common.js';
 
     let token = getToken();
     let akses = null;
@@ -108,7 +108,7 @@
 
     function login(t){
       $('btnLogin').disabled = true;
-      api('tefaLogin', t).then(function(res){
+      api('tefaLogin', t, deviceId()).then(function(res){
         $('btnLogin').disabled = false;
         if (!res || res.ok === false || res.message === 'Token tidak valid.') { say($('loginStatus'), (res && res.message) || 'Token tidak valid.', 'err'); return; }
         token = t; setToken(t); akses = res;

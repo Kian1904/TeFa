@@ -26,6 +26,19 @@ export function touchToken() {
   try { if (localStorage.getItem(KEY)) localStorage.setItem(TS_KEY, String(Date.now())); } catch (e) {}
 }
 
+// ID device acak (per browser), dipakai buat flag "login dari device baru".
+const DEV_KEY = 'tefa_device';
+export function deviceId() {
+  try {
+    let d = localStorage.getItem(DEV_KEY);
+    if (!d) {
+      d = 'g-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem(DEV_KEY, d);
+    }
+    return d;
+  } catch (e) { return ''; }
+}
+
 export function $(id) { return document.getElementById(id); }
 
 export function el(tag, attrs, children) {
