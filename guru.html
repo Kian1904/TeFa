@@ -79,10 +79,12 @@
         <div class="toolbar" style="margin-top:16px;">
           <button id="btnApplyUnit" class="btn btn-sm" type="button">Terapkan koordinat unit</button>
           <button id="btnRotate" class="btn btn-sm" type="button">Ganti token admin saya</button>
+          <button id="btnResetToken" class="btn btn-sm" type="button">Reset token guru (kalau lupa)</button>
           <button id="btnCleanup" class="btn btn-sm" type="button">Bersihkan data uji</button>
           <button id="btnLockSheet" class="btn btn-sm" type="button">Tutup akses sheet (private)</button>
         </div>
         <div id="adminStatus" class="status hidden"></div>
+        <pre id="tokenBox" class="hidden" style="white-space:pre-wrap;word-break:break-all;background:#fff5f7;border:1px solid #ff4a80;border-radius:10px;padding:10px;margin-top:10px;font-size:13px;"></pre>
       </div>
 
       <div class="card hidden" id="deviceCard">
@@ -269,7 +271,7 @@
           api(fnName, token, b64).then(function (res) {
             busy(go, false); cancel.disabled = false;
             say($('adminStatus'), (res && res.message) || 'Selesai.', (res && res.ok) ? 'ok' : 'err');
-            if (res && res.ok) { reset(); loadStatus(); }
+            if (res && res.ok) { showTokens(res.tokens); reset(); loadStatus(); }
           }).catch(function (e) {
             busy(go, false); cancel.disabled = false;
             say($('adminStatus'), 'Gagal: ' + e.message, 'err');
@@ -292,6 +294,24 @@
       api(fn, token).then(function (res) { say($('adminStatus'), (res && res.message) || 'Selesai.', (res && res.ok) ? 'ok' : 'err'); })
         .catch(function (e) { say($('adminStatus'), 'Gagal: ' + e.message, 'err'); });
     }
+    // Tampilkan token baru (cuma sekali) di kotak pink. Dipakai loader & reset.
+    function showTokens(list) {
+      const box = $('tokenBox');
+      if (!box) return;
+      if (!list || !list.length) { box.classList.add('hidden'); box.textContent = ''; return; }
+      const lines = list.map(function (t) { return t.nama + '  :  ' + t.token; });
+      box.textContent = 'TOKEN BARU (salin sekarang — tidak bisa dilihat lagi):\n' + lines.join('\n');
+      box.classList.remove('hidden');
+    }
+    $('btnResetToken').addEventListener('click', function () {
+      const nama = window.prompt('Nama guru (buat reset token-nya):');
+      if (!nama) return;
+      say($('adminStatus'), 'Memproses...', 'info');
+      api('tefaResetToken', token, nama).then(function (res) {
+        say($('adminStatus'), (res && res.message) || 'Selesai.', (res && res.ok) ? 'ok' : 'err');
+        if (res && res.ok && res.token) showTokens([{ nama: res.nama, token: res.token }]);
+      }).catch(function (e) { say($('adminStatus'), 'Gagal: ' + e.message, 'err'); });
+    });
     $('btnApplyUnit').addEventListener('click', function () { adminCall('tefaApplyUnitSeed'); });
     $('btnRotate').addEventListener('click', function () { adminCall('tefaRotateToken'); });
     $('btnCleanup').addEventListener('click', function () { adminCall('tefaCleanupTest'); });
