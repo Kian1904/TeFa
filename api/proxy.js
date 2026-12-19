@@ -11,10 +11,18 @@
 // (fail-open) supaya deploy belum sempat ngebobol sebelum secret diisi —
 // begitu TURNSTILE_SECRET ada, verifikasi aktif otomatis.
 //
+// Pengamanan (2026-12-19b): tanda tangan HMAC ke Apps Script. Kalau env
+// PROXY_HMAC_SECRET diset, tiap forward ditandatangani (HMAC-SHA256 atas
+// "<ts>.<body>") dan dikirim di query URL (?s=<sig>&t=<ts>). Apps Script
+// memverifikasi pakai Script Property TEFA_PROXY_HMAC. Tujuan: /exec cuma mau
+// nurut request yang lewat proxy ini — URL bocor pun gak cukup buat nembak.
+//
 // JUJUR soal batasnya: cek Origin/Referer cuma menahan pemakaian iseng dari
 // browser (console/DevTools). Klien non-browser (curl/Kali) bisa MEMALSUKAN
 // header ini, jadi jangan dianggap tembok. Pertahanan asli tetap token di
 // sisi Apps Script (tiap fungsi yang penting nolak tanpa token).
+
+import { createHmac } from 'node:crypto';
 
 const HITS = new Map(); // ip -> { count, ts }
 const WINDOW_MS = 60000;
@@ -120,12 +128,22 @@ export default async function handler(req, res) {
     return;
   }
 
+  // Tanda tangan HMAC ke Apps Script (kalau secret diset). Gak diset = lewati
+  // (fail-open) biar deploy belum sempat ngebobol.
+  let target = url;
+  const hmacSecret = process.env.PROXY_HMAC_SECRET;
+  if (hmacSecret) {
+    const ts = String(Date.now());
+    const sig = createHmac('sha256', hmacSecret).update(ts + '.' + body).digest('hex');
+    target = url + (url.indexOf('?') >= 0 ? '&' : '?') + 's=' + sig + '&t=' + ts;
+  }
+
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(function () { ctrl.abort(); }, 40000);
     let r;
     try {
-      r = await fetch(url, {
+      r = await fetch(target, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body,
