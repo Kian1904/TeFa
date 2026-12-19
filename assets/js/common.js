@@ -1,9 +1,30 @@
 // Util bersama: token login (localStorage), helper DOM.
 const KEY = 'tefa_token';
+const TS_KEY = 'tefa_token_at';
+// Sesi "nganggur" 12 jam → token dibuang (biar gak kepampang selamanya kalau
+// lupa logout di komputer sekolah). Tiap request nyegerin (lihat touchToken).
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
-export function getToken() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
-export function setToken(t) { try { localStorage.setItem(KEY, t); } catch (e) {} }
-export function clearToken() { try { localStorage.removeItem(KEY); } catch (e) {} }
+// Baca token; kalau sesi udah lewat TTL, buang tokennya & balik ''.
+export function getToken() {
+  try {
+    const t = localStorage.getItem(KEY) || '';
+    if (!t) return '';
+    const at = Number(localStorage.getItem(TS_KEY) || 0);
+    if (at && Date.now() - at > SESSION_TTL_MS) { clearToken(); return ''; }
+    return t;
+  } catch (e) { return ''; }
+}
+export function setToken(t) {
+  try { localStorage.setItem(KEY, t); localStorage.setItem(TS_KEY, String(Date.now())); } catch (e) {}
+}
+export function clearToken() {
+  try { localStorage.removeItem(KEY); localStorage.removeItem(TS_KEY); } catch (e) {}
+}
+// Segarkan waktu sesi (dipanggil tiap request) — sliding expiry.
+export function touchToken() {
+  try { if (localStorage.getItem(KEY)) localStorage.setItem(TS_KEY, String(Date.now())); } catch (e) {}
+}
 
 export function $(id) { return document.getElementById(id); }
 

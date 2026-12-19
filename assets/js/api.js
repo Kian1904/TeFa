@@ -1,6 +1,9 @@
 // Pemanggil API: selalu lewat /api/proxy (same-origin, tanpa CORS).
 // Ada timeout biar tombol gak nyangkut "Memproses..." selamanya.
+import { touchToken } from './common.js';
+
 export async function api(fn, ...args) {
+  touchToken(); // segarkan sesi tiap request (sliding expiry 12 jam)
   const ctrl = new AbortController();
   const timer = setTimeout(function () { ctrl.abort(); }, 45000);
   try {
